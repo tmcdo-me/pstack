@@ -1,0 +1,11 @@
+{
+  "name": "pstack",
+  "description": "Harness-neutral mirror of Cursor's pstack: if you want to go fast, go deep first. Rigorous agent workflows you can parallelize with confidence.",
+  "author": {
+    "name": "Lauren Tan"
+  },
+  "homepage": "https://github.com/tmcdo-me/pstack",
+  "repository": "https://github.com/tmcdo-me/pstack",
+  "license": "MIT",
+  "keywords": ["pstack", "poteto-mode", "workflow", "principles", "subagents", "unslop"]
+}

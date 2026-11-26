@@ -1,0 +1,7 @@
+# Skills from other cursor/plugins folders that pstack calls. One repo path per line.
+# `sync.sh pull` copies each into `skills/<name>/` on the `upstream` branch, with its
+# plugin's LICENSE when the skill folder has none, so they merge into `main` like
+# any upstream skill and keep their rewrites.
+cursor-team-kit/skills/deslop
+cursor-team-kit/skills/control-cli
+cursor-team-kit/skills/control-ui

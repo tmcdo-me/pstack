@@ -1,0 +1,143 @@
+name: Sync upstream pstack
+
+# Daily: mirror cursor/plugins/pstack into `upstream`, merge it into `main`,
+# let a Claude Code agent rewrite new Cursor-only instructions (MIRROR.md),
+# check its work mechanically, then push. Failures open or update an issue.
+
+on:
+  schedule:
+    - cron: "23 11 * * *"
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Claude model for the sync agent
+        default: sonnet
+        type: choice
+        options: [sonnet, opus]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: pstack-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODEL: ${{ inputs.model || 'sonnet' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare git
+        run: |
+          {
+            echo "SYNC_REPORT=$RUNNER_TEMP/sync-report.txt"
+            echo "AGENT_LOG=$RUNNER_TEMP/claude.jsonl"
+            echo "AGENT_REPLY=$RUNNER_TEMP/claude-reply.md"
+          } >> "$GITHUB_ENV"
+          git branch upstream origin/upstream
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Check upstream
+        id: check
+        run: |
+          set +e
+          sync/sync.sh check
+          rc=$?
+          set -e
+          case $rc in
+            0)  echo "moved=false" >> "$GITHUB_OUTPUT" ;;
+            10) echo "moved=true" >> "$GITHUB_OUTPUT" ;;
+            *)  exit $rc ;;
+          esac
+
+      - name: Record rev only
+        if: steps.check.outputs.moved == 'false'
+        run: |
+          if git diff --quiet; then echo "Nothing to do."; exit 0; fi
+          git commit -am "Record upstream rev $(cat .upstream-rev)"
+
+      - name: Pull and merge upstream
+        if: steps.check.outputs.moved == 'true'
+        run: |
+          set -o pipefail
+          sync/sync.sh pull 2>&1 | tee "$SYNC_REPORT"
+
+      - name: Install Claude Code
+        if: steps.check.outputs.moved == 'true'
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Run sync agent
+        if: steps.check.outputs.moved == 'true'
+        env:
+          API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          [ -n "$API_KEY" ] && export ANTHROPIC_API_KEY="$API_KEY"
+          [ -n "$OAUTH_TOKEN" ] && export CLAUDE_CODE_OAUTH_TOKEN="$OAUTH_TOKEN"
+          if [ -z "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            echo "Set the ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN repo secret." >&2; exit 1
+          fi
+          claude -p "$(cat sync/agent-prompt.md)" \
+            --model "$MODEL" \
+            --max-turns 200 \
+            --allowedTools "Bash,Read,Edit,Write,Glob,Grep" \
+            --output-format stream-json --verbose > "$AGENT_LOG"
+          jq -r 'select(.type == "result") | .result // empty' "$AGENT_LOG" > "$AGENT_REPLY"
+          { echo "## Sync agent ($MODEL)"; echo; cat "$AGENT_REPLY"; } >> "$GITHUB_STEP_SUMMARY"
+          if head -n 1 "$AGENT_REPLY" | grep -q '^SYNC-BLOCKED'; then exit 1; fi
+
+      - name: Check the agent's work
+        if: steps.check.outputs.moved == 'true'
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ -z "$(git status --porcelain)" ] || { git status --short; fail "working tree not clean"; }
+          [ -z "$(git ls-files -u)" ] || fail "unmerged paths remain"
+          ! git grep -nE '^(<<<<<<<|>>>>>>>)( |$)' main -- ':!*.png' ':!*.jpg' || fail "conflict markers committed"
+          [ "$(git branch --show-current)" = main ] || fail "not on main"
+          git merge-base --is-ancestor upstream main || fail "main does not contain upstream"
+          git merge-base --is-ancestor origin/main main || fail "main rewrote pushed history"
+          git merge-base --is-ancestor origin/upstream upstream || fail "upstream rewrote pushed history"
+          git log --oneline origin/main..main
+
+      - name: Push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          sync/sync.sh push
+
+      - name: Upload agent log
+        if: always() && steps.check.outputs.moved == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-agent-log
+          path: |
+            ${{ runner.temp }}/sync-report.txt
+            ${{ runner.temp }}/claude.jsonl
+          if-no-files-found: ignore
+
+      - name: Report failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Upstream sync failed"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          {
+            echo "Run: $run_url (model: $MODEL)"
+            echo
+            if [ -s "$AGENT_REPLY" ]; then echo "### Agent reply"; echo; cat "$AGENT_REPLY"; fi
+          } > "$RUNNER_TEMP/body.md"
+          issue=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$issue" ]; then gh issue comment "$issue" --body-file "$RUNNER_TEMP/body.md"
+          else gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md"; fi

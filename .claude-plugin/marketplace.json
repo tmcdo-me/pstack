@@ -1,0 +1,14 @@
+{
+  "name": "pstack-mirror",
+  "owner": {
+    "name": "tmcdo-me"
+  },
+  "description": "Harness-neutral mirror of cursor/plugins/pstack for Claude Code.",
+  "plugins": [
+    {
+      "name": "pstack",
+      "source": "./",
+      "description": "Harness-neutral mirror of Cursor's pstack skills and agents, synced daily."
+    }
+  ]
+}

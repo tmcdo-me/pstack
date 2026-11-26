@@ -1,7 +1,7 @@
 <!-- mirror:start — this top section is specific to the mirror. Everything after mirror:end is the upstream README from cursor/plugins/pstack, unchanged. To sync with upstream, follow MIRROR.md. -->
 # pstack — standalone mirror
 
-> **Mirror** of [`cursor/plugins/pstack`](https://github.com/cursor/plugins/tree/main/pstack), kept in sync by a scheduled agent (see [MIRROR.md](./MIRROR.md)).
+> **Mirror** of [`cursor/plugins/pstack`](https://github.com/cursor/plugins/tree/main/pstack), kept in sync by a daily GitHub Actions job that runs a Claude Code agent (see [MIRROR.md](./MIRROR.md)).
 > Cursor-only instructions are rewritten so the skills work in Claude Code, Codex, Pi, and OpenCode. Everything else is upstream, unchanged.
 > Approach and initial rewrites adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack).
 
@@ -9,23 +9,32 @@ Cursor's original README is [further down this page](#pstack).
 
 ## Install
 
+### Claude Code plugin
+
+```bash
+claude plugin marketplace add tmcdo-me/pstack
+claude plugin install pstack@pstack-mirror
+```
+
+Or, inside a session, `/plugin marketplace add tmcdo-me/pstack` then `/plugin install pstack@pstack-mirror`. Skills are `/pstack:<name>` and the agents register as `pstack:poteto-agent` and `pstack:comment-sicko`. The plugin is versioned by commit, so `claude plugin update pstack@pstack-mirror` (or marketplace auto-update) picks up each daily sync.
+
+Cursor publishes its own Claude Code plugin (`/plugin install pstack@cursor-plugins`, see the upstream README below). It uses upstream's [Claude Code adapter](./docs/harness/claude-code.md) and lacks this mirror's harness rewrites and bundled `cursor-team-kit` skills. Install one or the other, not both: they share the name `pstack`.
+
+### Any agent (`npx skills`)
+
 pstack is a folder of plain [Agent Skills](https://agentskills.io) (`skills/<name>/SKILL.md`). The [`skills` CLI](https://skills.sh) installs them into Claude Code, Codex, Pi, Cursor, OpenCode, and other agents:
 
 ```bash
-npx skills add https://github.com/tim-mcdonnell/pstack.git
+npx skills add https://github.com/tmcdo-me/pstack.git
 ```
 
-On the tailnet, the Forgejo copy is identical: `https://forgejo.tail99d67.ts.net/tim-mcdonnell/pstack.git`.
-
 Select the skills you want, then the agents to install them into. Add `-g` for a user-level install.
-
-Cursor also publishes pstack as a Claude Code plugin (`/plugin install pstack@cursor-plugins`, see the upstream README below). That install uses upstream's [Claude Code adapter](./docs/harness/claude-code.md) and `/pstack:` prefixes. This mirror is for `npx skills` installs and for Codex, Pi, and OpenCode.
 
 ## Skills
 
 Standalone skills (they don't call other pstack skills):
 
-`unslop`, `bro`, `how`, `why`, `tdd`, `typescript-best-practices`, `arena`, `swarm`, `reflect`, `show-me-your-work`, `figure-it-out`, `automate-me`, `correct`, `statechart`
+`deslop`, `control-cli`, `control-ui`, `unslop`, `bro`, `how`, `why`, `tdd`, `typescript-best-practices`, `arena`, `swarm`, `reflect`, `show-me-your-work`, `figure-it-out`, `automate-me`, `correct`, `statechart`
 
 Skills that call other skills. Install these together:
 
@@ -40,7 +49,7 @@ Skills that call other skills. Install these together:
 | `create-formal-verification-skill` | `statechart` |
 | `ketchup-video` | `ketchup` |
 | `benchmark-checklist` | `principle-explain-the-number` |
-| `poteto-mode` | all `principle-*` skills and most of the other skills |
+| `poteto-mode` | all `principle-*` skills, `deslop`, `control-cli`, `control-ui`, and most of the other skills |
 | `poteto-help` | whichever skills you installed; it reads a skill before recommending it |
 
 ## Runtime dependencies
@@ -52,7 +61,7 @@ Most skills need only the agent. These need more:
 
 ## What this mirror changes
 
-Many skills referenced Cursor's `Task` tool, `AskQuestion`, `~/.cursor/rules/pstack-models.mdc`, Cursor transcript paths, and `cursor-team-kit` skills. Those lines now name the equivalent in other harnesses too. The full mapping is the **Harness** section of [`skills/poteto-mode/SKILL.md`](./skills/poteto-mode/SKILL.md) and the table in [MIRROR.md](./MIRROR.md). Nothing upstream is removed.
+Many skills referenced Cursor's `Task` tool, `AskQuestion`, `~/.cursor/rules/pstack-models.mdc`, Cursor transcript paths, and `cursor-team-kit` skills. Those lines now name the equivalent in other harnesses too, and the `cursor-team-kit` skills pstack calls (`deslop`, `control-cli`, `control-ui`) are bundled (MIT, refreshed and rewritten on every sync). The full mapping is the **Harness** section of [`skills/poteto-mode/SKILL.md`](./skills/poteto-mode/SKILL.md) and the table in [MIRROR.md](./MIRROR.md). Nothing upstream is removed.
 <!-- mirror:end -->
 
 ---

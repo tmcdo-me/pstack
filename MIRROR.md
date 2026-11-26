@@ -4,14 +4,16 @@ This repo mirrors [`cursor/plugins/pstack`](https://github.com/cursor/plugins/tr
 
 Two branches keep upstream and our edits apart:
 
-- `upstream` holds Cursor's `pstack/` folder byte for byte. Never edit it by hand.
-- `main` is `upstream` plus this mirror's edits: the top of `README.md`, this file, `sync/`, `.upstream-rev`, `skills/no-comments/references/comment-sicko.md`, and harness-neutral rewrites inside some skills.
+- `upstream` holds Cursor's `pstack/` folder byte for byte, plus the sibling skills listed in `sync/bundled.txt` at `skills/<name>/` (also byte for byte, with their plugin's `LICENSE`). Never edit it by hand.
+- `main` is `upstream` plus this mirror's edits: the top of `README.md`, this file, `sync/`, `.github/workflows/`, `.claude-plugin/`, `.upstream-rev`, `skills/no-comments/references/comment-sicko.md`, and harness-neutral rewrites inside some skills.
 
-Both branches are published to two remotes that must stay identical: `origin` (Forgejo, tailnet only) and `github` (public, [`tim-mcdonnell/pstack`](https://github.com/tim-mcdonnell/pstack), for machines off the tailnet). Only `sync/sync.sh push` writes to them; it adds the `github` remote if a checkout lacks it.
+Both branches are published to `origin`, [`tmcdo-me/pstack`](https://github.com/tmcdo-me/pstack) on GitHub. Only `sync/sync.sh push` writes to them, and it pushes to every remote the checkout has, so adding a second mirror remote is enough to keep it identical.
 
 Never copy Cursor's files onto `main` directly. That erases the edits. Always go through `upstream` and merge.
 
 `.upstream-rev` records the `cursor/plugins` commit that `upstream` mirrors. `.cursor-plugin/plugin.json` stays on `main` only because upstream bumps its `version` every release; deleting it would cause a modify/delete conflict on every sync. It is inert outside Cursor.
+
+`.claude-plugin/` makes the repo root a Claude Code plugin (`pstack`) and a one-plugin marketplace (`pstack-mirror`). `plugin.json` has no `version` on purpose: Claude Code then versions an install by commit SHA, so every push to `main` is an update. A fixed version would hide new commits until someone bumped it.
 
 ## Sync procedure
 
@@ -22,7 +24,7 @@ sync/sync.sh pull      # refresh upstream branch, merge into main, print the Cur
 sync/sync.sh push      # push main + upstream to both remotes
 ```
 
-`pull` already refreshes the bundled Comment Sicko prompt (`skills/no-comments/references/comment-sicko.md` is a copy of `agents/comment-sicko.md`) and records the new rev.
+`pull` already refreshes the bundled Comment Sicko prompt (`skills/no-comments/references/comment-sicko.md` is a copy of `agents/comment-sicko.md`), lays the `sync/bundled.txt` skills into `upstream`, and records the new rev. `check` counts a change under `pstack/` or any bundled skill, or a bundled path missing from `upstream`, as upstream moving.
 
 After `pull`, work through its report:
 
@@ -31,6 +33,15 @@ After `pull`, work through its report:
 3. **New skills or playbooks.** Read each new file in full, not just the grep hits. Apply the rules.
 4. **Verify.** `grep -rnE 'Task tool|AskQuestion|~/.cursor/rules|agent-transcripts' skills | grep -v 'in Cursor'` should return only lines that already name the non-Cursor alternative.
 5. Commit on `main` with the message `Sync upstream cursor/plugins/pstack @ <rev> (<version>)` plus a short list of what was rewritten and what was left Cursor-only.
+
+## Skills from outside pstack
+
+Standing rule for every sync. When a pstack skill, playbook, or agent calls a skill, plugin, or tool that pstack doesn't ship:
+
+- **It lives elsewhere in `cursor/plugins`** (such as `cursor-team-kit/skills/deslop`): bring it in. Add its repo path to `sync/bundled.txt`, commit, and run `sync/sync.sh pull` again. It lands on `upstream` and merges into `main` as `skills/<name>/`. Then treat it like any new upstream skill: read it in full, apply the conversion rules below, and point the Harness section at the bundled copy. If it calls further siblings, bring those in too. Skip a sibling that is Cursor-only by design (Automations, Bugbot, canvases) and handle the reference as below.
+- **It lives outside `cursor/plugins`** (a Cursor built-in, another vendor's plugin, a Cursor product feature): if the conversion rules or the Harness section map it to a real equivalent, keep that mapping. Otherwise remove the reference, and the step or clause that depends on it. This is the one exception to "edits are additive", and every removal goes in the commit message.
+
+Currently bundled: `deslop`, `control-cli`, `control-ui` (all `cursor-team-kit`, MIT).
 
 ## Conversion rules
 
@@ -45,7 +56,7 @@ The authoritative mapping lives in the **Harness** section of `skills/poteto-mod
 | `agent-transcripts/`, `~/.cursor/projects/<slug>/` | Per-harness list: Cursor `~/.cursor/projects/<slug>/agent-transcripts/`; Claude Code `~/.claude/projects/<slug>/*.jsonl` (slug = path with every non-alphanumeric char turned into `-`); Pi `~/.pi/agent/sessions/--<slug>--/`; Codex `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` filtered by `payload.cwd`; OpenCode `~/.local/share/opencode/storage/`. |
 | `.cursor/skills/`, `~/.cursor/skills/` | Add `.claude/skills/`, `.pi/skills/`, `.agents/skills/` (project) and `~/.claude/skills/`, `~/.pi/agent/skills/`, `~/.codex/skills/`, `~/.agents/skills/` (user). |
 | `create-skill` (Cursor built-in) | "your skill-authoring skill: `create-skill` in Cursor or Anthropic's `skill-creator`; otherwise follow the Agent Skills format at agentskills.io." |
-| `deslop`, `control-cli`, `control-ui` (`cursor-team-kit`) | Point at the **Harness** section: without `deslop`, reread the diff and cut slop yourself; without control skills, drive the app with Playwright/CDP or tmux/PTY. |
+| `deslop`, `control-cli`, `control-ui` (`cursor-team-kit`) | Bundled (see **Skills from outside pstack**). Point at the **Harness** section, which names the bundled copies (fallback: reread the diff and cut slop yourself; without control skills, drive the app with Playwright/CDP or tmux/PTY. |
 | `poteto-agent`, `comment-sicko` (Comment Sicko) as registered subagents | Spawn a general subagent whose prompt starts with the agent file's contents (`agents/*.md`) and, for `poteto-agent`, the absolute path of `poteto-mode/SKILL.md`. `no-comments` ships its copy under `references/`. |
 | "a Cursor restart" and similar incidental mentions | "a Cursor or harness restart". |
 | `mcps/` directory Cursor exposes | MCP tools appear in the tool list, e.g. `mcp__<server>__<tool>` in Claude Code. |
@@ -89,12 +100,23 @@ backnotprop's rewrites were the seed. These are ours and must survive syncs:
 - The non-Cursor skill-folder search in `agents/poteto-agent.md`.
 - The multi-harness transcript search (`transcript_dirs`: Cursor, Claude Code, Pi; main repo and worktree) in `scripts/worktree-audit.sh`. Upstream ships its own GNU/BSD `stat`/`date` switch (`stat_fmt`, `fmt_day`) since 0.15.32; the mirror uses it rather than a second copy.
 - The **Mirror note** at the top of `docs/harness/claude-code.md`, which says where the Harness section overrides upstream's Claude Code adapter.
-- `sync/sync.sh` and `.upstream-rev` instead of a manual checklist.
+- `sync/sync.sh` and `.upstream-rev` instead of a manual checklist, run daily by `.github/workflows/sync-upstream.yml`.
+- `sync/bundled.txt` and the `.claude-plugin/` manifests, with the Harness sentences that name them.
 
 When backnotprop ships a rewrite we lack, cherry-pick the idea, not the commit: our `main` history is not related to his.
 
-## Sync agent brief
+## Sync agent (CI)
 
-This is the prompt the T3 Code scheduled task runs. It is reproduced here so a human can run the same thing by hand.
+`.github/workflows/sync-upstream.yml` runs every day at 11:23 UTC, and on demand from the Actions tab (**Run workflow** lets you pick `opus` for a hard sync):
 
-> You maintain the pstack mirror at this repo. Run `sync/sync.sh check`. If it exits 0, reply with one line and stop. If it exits 10, run `sync/sync.sh pull`, then follow MIRROR.md "Sync procedure" steps 1 to 5: resolve conflicts, rewrite every new Cursor-specific instruction per the "Conversion rules" table, read any newly added skill or playbook in full, run the verification grep, work through the "Beyond the grep" checklist, and commit on `main`. Keep edits additive and minimal; never delete upstream content. Update the **Harness** section of `skills/poteto-mode/SKILL.md` if a new mapping was needed, and add the row to MIRROR.md's table. Finally run `sync/sync.sh push`. `push` tries both remotes; if one fails (Forgejo is unreachable off the tailnet), say which, and the next push catches it up. Report: upstream old and new rev and version, files rewritten, anything left Cursor-only and why, and the push result.
+1. `sync/sync.sh check`. Up to date: stop, or commit a rev-only bump.
+2. `sync/sync.sh pull`, output saved as the report.
+3. Claude Code (`claude -p`, Sonnet by default) runs the brief in [`sync/agent-prompt.md`](./sync/agent-prompt.md): resolve conflicts, rewrite new Cursor-isms, commit on `main`. It has no push credentials.
+4. Mechanical checks: clean tree, no unmerged paths or conflict markers, `main` contains `upstream`, neither branch rewrote pushed history.
+5. `sync/sync.sh push`.
+
+The agent's report lands in the run summary, and its full transcript is the `sync-agent-log` artifact. If the agent replies `SYNC-BLOCKED`, or any step fails, the job opens an issue titled "Upstream sync failed" (or comments on the open one) and pushes nothing. Fix it by hand with the procedure above, or rerun with `opus`.
+
+The job needs one repository secret: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, billed to a Claude subscription) or `ANTHROPIC_API_KEY`.
+
+To run the same thing by hand: `sync/sync.sh pull > /tmp/report.txt`, then `SYNC_REPORT=/tmp/report.txt claude "$(cat sync/agent-prompt.md)"`, then `sync/sync.sh push`.
