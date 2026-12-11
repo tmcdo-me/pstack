@@ -13,6 +13,8 @@ Never copy Cursor's files onto `main` directly. That erases the edits. Always go
 
 `.upstream-rev` records the `cursor/plugins` commit that `upstream` mirrors. `.cursor-plugin/plugin.json` stays on `main` only because upstream bumps its `version` every release; deleting it would cause a modify/delete conflict on every sync. It is inert outside Cursor.
 
+A mirror-only release between syncs is a patch suffix on upstream's version in `plugin.json` and `.cursor-plugin/plugin.json`: `<upstream>-mirror.<n>`, such as `0.15.51-mirror.1`, so it never claims a number upstream will use. When a sync brings a new upstream version, take upstream's number and drop the suffix.
+
 `.claude-plugin/` makes the repo root a Claude Code plugin (`pstack`) and a one-plugin marketplace (`pstack-mirror`). `plugin.json` has no `version` on purpose: Claude Code then versions an install by commit SHA, so every push to `main` is an update. A fixed version would hide new commits until someone bumped it.
 
 ## Sync procedure
@@ -96,6 +98,7 @@ The report in `sync/sync.sh` only catches known patterns. On every sync also che
 backnotprop's rewrites were the seed. These are ours and must survive syncs:
 
 - Harness section bullets **Agent store**, **Claude Code specifics**, **T3 Code specifics**, and **Cursor-only features**, the `generalPurpose` / Project worker sentence in **Subagents**, the `worker.md` line in **`poteto-agent`**, plus the plugin-file fallback in **Model settings** and the upstream-link sentence in **Skill folders**, in `skills/poteto-mode/SKILL.md`.
+- `disable-model-invocation: false` in the frontmatter of `skills/poteto-mode/SKILL.md` (upstream sets `true`), so the model can load poteto-mode on its own instead of only from `/poteto-mode`. When upstream touches that frontmatter, take its other changes and keep this line `false`.
 - Pointers back to the Harness section in `playbooks/opening-a-pr.md`, `playbooks/autopilot-full.md`, `playbooks/session-pickup.md`, `skills/reflect/SKILL.md`, `playbooks/shipping.md`, `skills/ketchup/SKILL.md`, and `skills/ketchup-video/SKILL.md`, which backnotprop left Cursor-only.
 - The non-Cursor skill-folder search in `agents/poteto-agent.md`.
 - The multi-harness transcript search (`transcript_dirs`: Cursor, Claude Code, Pi; main repo and worktree) in `scripts/worktree-audit.sh`. Upstream ships its own GNU/BSD `stat`/`date` switch (`stat_fmt`, `fmt_day`) since 0.15.32; the mirror uses it rather than a second copy.
